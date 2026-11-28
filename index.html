@@ -1,0 +1,785 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NYSF Gates · 3D</title>
+<meta name="description" content="An interactive storybook 3D model of the New York State Fair front gates.">
+<meta property="og:title" content="NYSF Gates · 3D">
+<meta property="og:description" content="An interactive storybook 3D model of the New York State Fair front gates.">
+<meta name="theme-color" content="#2290ce">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Inter:wght@400;500&display=swap">
+<style>
+  /* Layout: one full-screen stage; title chip top-left, backdrop swatches top-right, view controls bottom-centre. */
+  :root {
+    --chip-bg: rgba(255, 252, 246, 0.88);
+    --chip-fg: #1f2d5e;          /* navy, from the logo and flags */
+    --chip-muted: #5d6a8c;
+    --ring: rgba(31, 45, 94, 0.4);
+    --stage: #b8f5d2;            /* overwritten by the active backdrop */
+    --font-display: "Fredoka", "Trebuchet MS", system-ui, sans-serif;
+    --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    color-scheme: light;
+  }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--stage); color: var(--chip-fg); font-family: var(--font-body); overflow: hidden; }
+  #stage { position: fixed; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; }
+  .chip { background: var(--chip-bg); border-radius: 14px; box-shadow: 0 8px 24px rgba(20, 30, 70, 0.22); backdrop-filter: blur(6px); }
+  .title {
+    position: fixed; top: calc(14px + env(safe-area-inset-top, 0px)); left: max(16px, env(safe-area-inset-left, 0px));
+    padding: 10px 14px 9px; display: grid; gap: 2px;
+  }
+  .title h1 { margin: 0; font-family: var(--font-display); font-weight: 600; font-size: 20px; letter-spacing: 0.01em; line-height: 1.1; }
+  .title p { margin: 0; font-size: 12px; color: var(--chip-muted); }
+  .backdrops {
+    position: fixed; top: calc(14px + env(safe-area-inset-top, 0px)); right: max(16px, env(safe-area-inset-right, 0px));
+    padding: 8px 10px; display: flex; align-items: center; gap: 8px;
+  }
+  .backdrops span { font-size: 12px; color: var(--chip-muted); }
+  .swatch {
+    width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; padding: 0; cursor: pointer;
+    background: linear-gradient(160deg, var(--a), var(--b)); box-shadow: 0 1px 4px rgba(0,0,0,0.25);
+  }
+  .swatch[aria-pressed="true"] { outline: 2px solid var(--chip-fg); outline-offset: 2px; }
+  .swatch:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  .controls {
+    position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    display: flex; gap: 6px; padding: 6px; max-width: calc(100% - 32px); flex-wrap: wrap; justify-content: center;
+  }
+  .controls button {
+    font: 500 13px/1 var(--font-body); color: var(--chip-fg); background: transparent; border: 0; border-radius: 10px;
+    padding: 9px 12px; cursor: pointer;
+  }
+  .controls button:hover { background: rgba(31, 45, 94, 0.08); }
+  .controls button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+  .controls button[aria-pressed="true"] { background: var(--chip-fg); color: #fff8f0; }
+  .sep { width: 1px; background: rgba(31, 45, 94, 0.15); margin: 4px 2px; }
+  .status { position: fixed; inset: 0; display: grid; place-items: center; font: 600 18px var(--font-display); color: #1f2d5e; pointer-events: none; }
+  [hidden] { display: none !important; }
+  @media (max-width: 640px) {
+    .title h1 { font-size: 18px; }
+    .backdrops span { display: none; }
+    .backdrops { top: calc(74px + env(safe-area-inset-top, 0px)); left: max(16px, env(safe-area-inset-left, 0px)); right: auto; }
+    .sep { display: none; }
+  }
+</style>
+</head>
+<body>
+<canvas id="stage" aria-label="Interactive 3D model of the New York State Fair front gates"></canvas>
+
+<div class="title chip">
+  <h1>NYSF Gates</h1>
+  <p>Blockout v2 &middot; storybook</p>
+</div>
+
+<div class="backdrops chip" role="group" aria-label="Backdrop colour">
+  <span>Backdrop</span>
+  <button class="swatch" type="button" data-preset="sky" style="--a:#2290ce;--b:#b8f5d2" aria-label="Fair sky" aria-pressed="true"></button>
+  <button class="swatch" type="button" data-preset="blue" style="--a:#0f7fe6;--b:#5cc4ff" aria-label="Pop blue" aria-pressed="false"></button>
+  <button class="swatch" type="button" data-preset="teal" style="--a:#0aa3a0;--b:#5fe0c8" aria-label="Pop teal" aria-pressed="false"></button>
+  <button class="swatch" type="button" data-preset="grape" style="--a:#6a3cc8;--b:#b48cff" aria-label="Grape" aria-pressed="false"></button>
+  <button class="swatch" type="button" data-preset="sunny" style="--a:#ff9f1c;--b:#ffd166" aria-label="Sunny yellow" aria-pressed="false"></button>
+</div>
+
+<div class="controls chip" role="toolbar" aria-label="View controls">
+  <button id="btn-overview" type="button">Overview</button>
+  <button id="btn-front" type="button">Front</button>
+  <button id="btn-back" type="button">Back</button>
+  <span class="sep" aria-hidden="true"></span>
+  <button id="btn-ground" type="button" aria-pressed="true">Ground</button>
+  <button id="btn-night" type="button" aria-pressed="false" hidden>Night</button>
+  <button id="btn-spin" type="button" aria-pressed="true">Auto-spin</button>
+</div>
+
+<div class="status" id="status">Loading the gates…</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
+
+const canvas = document.getElementById("stage");
+const statusEl = document.getElementById("status");
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NoToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 900);
+
+// ---------------------------------------------------------------------------
+// Backdrops (plain gradients, no rays). "sky" is sampled from Orlando's Fair illustration.
+// ---------------------------------------------------------------------------
+const PRESETS = {
+  sky:   { stops: ["#c4f3d6", "#a6ecd9", "#6fd6e4", "#3cb8e8", "#2a9bd8", "#2290ce"], fill: "#bfe9ff" },
+  blue:  { top: "#0b6fd6", horizon: "#56bdf7", fill: "#8fc8ff" },
+  teal:  { top: "#078f8f", horizon: "#4fd8c0", fill: "#9cf0e0" },
+  grape: { top: "#5530b4", horizon: "#a984f6", fill: "#c7b0ff" },
+  sunny: { top: "#f58a10", horizon: "#ffcf5c", fill: "#ffe2a8" },
+};
+const sweepMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false,
+  uniforms: { c0: { value: new THREE.Color() }, c1: { value: new THREE.Color() }, c2: { value: new THREE.Color() },
+              c3: { value: new THREE.Color() }, c4: { value: new THREE.Color() }, c5: { value: new THREE.Color() } },
+  vertexShader: "varying vec3 vP;\nvoid main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }",
+  fragmentShader: [
+    "uniform vec3 c0; uniform vec3 c1; uniform vec3 c2; uniform vec3 c3; uniform vec3 c4; uniform vec3 c5;",
+    "varying vec3 vP;",
+    "void main(){",
+    "  float h = clamp(vP.y, 0.0, 1.0);",
+    "  // one long, soft sweep that starts right at the (low) horizon",
+    "  vec3 col = mix(c1, c2, smoothstep(-0.01, 0.07, h));",
+    "  col = mix(col, c3, smoothstep(0.02, 0.16, h));",
+    "  col = mix(col, c4, smoothstep(0.08, 0.30, h));",
+    "  col = mix(col, c5, smoothstep(0.18, 0.55, h));",
+    "  gl_FragColor = vec4(col, 1.0);",
+    "  #include <colorspace_fragment>",
+    "}"
+  ].join("\n")
+});
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(500, 48, 24), sweepMat));
+
+// Floor in the horizon colour. The grass island sits directly on it (slab bottom = -0.6 m), no floating shadow.
+// Floor: pale horizon colour around the island, melting into the sky colour further out,
+// so the sky seems to continue down behind the island (low horizon, like the illustrations).
+const floorMat = new THREE.ShaderMaterial({
+  uniforms: { c0: sweepMat.uniforms.c0, c1: sweepMat.uniforms.c1 },
+  vertexShader: "varying vec2 vW;\nvoid main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xz; gl_Position = projectionMatrix * viewMatrix * w; }",
+  fragmentShader: [
+    "uniform vec3 c0; uniform vec3 c1; varying vec2 vW;",
+    "void main(){",
+    "  float d = length(vW - vec2(-1.0, -7.0));",
+    "  vec3 col = mix(c0, c1, smoothstep(30.0, 260.0, d));",
+    "  gl_FragColor = vec4(col, 1.0);",
+    "  #include <colorspace_fragment>",
+    "}"
+  ].join("\n")
+});
+const floor = new THREE.Mesh(new THREE.CircleGeometry(480, 64), floorMat);
+floor.rotation.x = -Math.PI / 2;
+scene.add(floor);
+// Shadow catcher only used when the ground is switched off (gate standing on the studio floor).
+const shadowMat = new THREE.ShadowMaterial({ opacity: 0.22, color: 0x3a3f8f });
+const catcher = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), shadowMat);
+catcher.rotation.x = -Math.PI / 2; catcher.receiveShadow = true;
+scene.add(catcher);
+
+// Cream border hugging the grass island, fading out into the backdrop floor.
+const APRON = { x: -48, z: -54, w: 96, h: 96 };
+const apronCanvas = document.createElement("canvas");
+apronCanvas.width = apronCanvas.height = 2048;
+const apronTex = new THREE.CanvasTexture(apronCanvas);
+let apronMat = new THREE.MeshBasicMaterial({ visible: false });   // replaced by the styled sand material once styles are defined
+const apron = new THREE.Mesh(new THREE.PlaneGeometry(APRON.w, APRON.h), apronMat);
+apron.rotation.x = -Math.PI / 2;
+apron.position.set(APRON.x + APRON.w / 2, 0, APRON.z + APRON.h / 2);
+apron.visible = false;
+scene.add(apron);
+function drawApron(grassMesh) {
+  const ctx = apronCanvas.getContext("2d");
+  const sx = apronCanvas.width / APRON.w, sz = apronCanvas.height / APRON.h;
+  const toPx = (v) => [(v.x - APRON.x) * sx, (v.z - APRON.z) * sz];
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, apronCanvas.width, apronCanvas.height);
+  ctx.globalCompositeOperation = "lighten";
+  const pos = grassMesh.geometry.attributes.position, idx = grassMesh.geometry.index;
+  grassMesh.updateWorldMatrix(true, false);
+  const top = [], v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(grassMesh.matrixWorld);
+    top.push(v.y > -0.02 ? v.clone() : null);
+  }
+  ctx.fillStyle = "#fff";                     // the island itself
+  const tri = (a, b, c) => { if (!top[a] || !top[b] || !top[c]) return;
+    const [p, q, r] = [top[a], top[b], top[c]].map(toPx);
+    ctx.beginPath(); ctx.moveTo(...p); ctx.lineTo(...q); ctx.lineTo(...r); ctx.closePath(); ctx.fill(); };
+  if (idx) for (let i = 0; i < idx.count; i += 3) tri(idx.getX(i), idx.getX(i + 1), idx.getX(i + 2));
+  else for (let i = 0; i < pos.count; i += 3) tri(i, i + 1, i + 2);
+  const band = 4.6 * sx;                     // ~4.6 m cream band with a crisp outer edge
+  ctx.fillStyle = "#fff";
+  top.forEach((p) => { if (!p) return;
+    const [px, pz] = toPx(p);
+    ctx.beginPath(); ctx.arc(px, pz, band, 0, Math.PI * 2); ctx.fill(); });
+  ctx.globalCompositeOperation = "source-over";
+  apronTex.needsUpdate = true;
+}
+
+// ---------------------------------------------------------------------------
+// Lighting: warm sun from front-left, cool sky fill, warm bounce from the grass.
+// ---------------------------------------------------------------------------
+const hemi = new THREE.HemisphereLight(0xcfe8ff, 0xe0b88a, 0.95);
+scene.add(hemi);
+const key = new THREE.DirectionalLight(0xffdcaa, 4.4);
+key.position.set(-0.75, 0.62, 0.55).multiplyScalar(70);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 10, far: 170 });
+key.shadow.bias = -0.0004; key.shadow.normalBias = 0.035; key.shadow.radius = 3;
+scene.add(key);
+const rim = new THREE.DirectionalLight(0xfff0d8, 1.1);
+rim.position.set(0.5, 0.45, -0.8).multiplyScalar(70);
+// Turntable: the sun is fixed relative to the viewer, so as the view turns the gate turns under the light
+// and the shadows sweep across the grass. Base positions are for the front view (azimuth 0).
+const KEY_BASE = key.position.clone(), RIM_BASE = rim.position.clone(), UP = new THREE.Vector3(0, 1, 0);
+function followView(az) {
+  key.position.copy(KEY_BASE).applyAxisAngle(UP, az);
+  rim.position.copy(RIM_BASE).applyAxisAngle(UP, az);
+}
+scene.add(rim);
+
+// ---------------------------------------------------------------------------
+// Storybook materials. Every surface gets a procedural pattern in world space plus the same
+// painterly grade: warm lit side, cool violet shadow side, soft darkening near the ground.
+// ---------------------------------------------------------------------------
+const PATTERN = { none: 0, stone: 1, drum: 2, grass: 3, soil: 4, flagstone: 5, roof: 6, bark: 7, canopy: 8, trim: 9, sand: 10 };
+const MAT_STYLE = {
+  BO_Wall:        { pattern: "stone",     color: "#eab689" },
+  BO_ArchInner:   { pattern: "stone",     color: "#e08a58" },
+  BO_Column:      { pattern: "drum",      color: "#f1d0a4" },
+  BO_Trim:        { pattern: "trim",      color: "#f3e3c8" },
+  BO_FriezePanel: { pattern: "trim",      color: "#dcb68c" },
+  BO_Roof:        { pattern: "roof",      color: "#b8432a" },
+  BO_Grass:       { pattern: "grass",     color: "#66b83c" },
+  BO_Soil:        { pattern: "soil",      color: "#8a4a2c" },
+  Apron_Sand:     { pattern: "sand",      color: "#e9dfa6" },
+  BO_Path:        { pattern: "flagstone", color: "#e9dfa6" },
+  Tree_Bark:      { pattern: "bark",      color: "#7a4a30" },
+  Tree_Canopy:    { pattern: "canopy",    color: "#6aae3e" },
+  BO_Logo:        { pattern: "none",      color: "#1f2d5e" },
+  BO_Pole:        { pattern: "none",      color: "#e4e6ea" },
+  Flag_Navy:      { pattern: "none",      color: "#22337a" },
+  Ride_Frame:     { pattern: "none",      color: "#2b86c5" },   // Ferris wheel (replaces Tree_03)
+  Ride_Rim:       { pattern: "none",      color: "#f6ebd8" },
+  Ride_Hub:       { pattern: "none",      color: "#f08a24" },
+  Ride_Gold:      { pattern: "none",      color: "#f7c548" },
+  Ride_Pad:       { pattern: "none",      color: "#e9d9bc" },
+  Ride_Tub_Red:   { pattern: "none",      color: "#d2452f" },
+  Ride_Tub_Teal:  { pattern: "none",      color: "#2fa7c9" },
+  Kiosk_Yellow:   { pattern: "none",      color: "#f2b33d" },   // food kiosk (behind the right wing)
+  Kiosk_Coral:    { pattern: "none",      color: "#ef7b68" },
+  Kiosk_White:    { pattern: "none",      color: "#f7f1e8" },
+  Kiosk_Grey:     { pattern: "none",      color: "#6f6a6c" },
+  Kiosk_Counter:  { pattern: "none",      color: "#ece4da" },
+  Kiosk_Interior: { pattern: "none",      color: "#5b3b2d" },
+  Kiosk_Lamp:     { pattern: "none",      color: "#8e939a" },
+};
+
+const SHADER_LIB = `
+varying vec3 vWPos; varying vec3 vWNrm;
+uniform int uPattern; uniform float uNight; uniform int uGlow; uniform sampler2D uPathMask; uniform vec4 uMaskB;
+uniform vec3 uStops[7]; uniform float uPos[7]; uniform vec2 uRange;
+float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+float n2(vec2 x){ vec2 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
+  return mix(mix(h21(i), h21(i+vec2(1,0)), f.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), f.x), f.y); }
+float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a*n2(p); p *= 2.03; a *= 0.5; } return s; }
+float h31(vec3 p){ p = fract(p*0.3183099 + 0.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+float n3(vec3 x){ vec3 i = floor(x); vec3 f = fract(x); f = f*f*(3.0-2.0*f);
+  return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x), mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x),f.y),
+             mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x), mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y), f.z); }
+vec3 rampCol(float t){ vec3 c = uStops[0];
+  for (int k = 1; k < 7; k++) { c = mix(c, uStops[k], clamp((t - uPos[k-1]) / (uPos[k] - uPos[k-1]), 0.0, 1.0)); }
+  return c; }
+vec3 hueShift(vec3 c, float warm){ return c * mix(vec3(1.0), vec3(1.06, 0.99, 0.90), warm); }
+
+// Path / sand surface (shared by the path painted into the grass and the cream border around the island)
+vec3 dirtAt(vec2 xz, float near, float fine){
+            vec3 dirtBase = vec3(0.793, 0.923, 0.667);   // #E9DFA6 (linear)
+          float dbig = fbm(xz * 0.09 + 11.0), dmid = fbm(xz * 0.45 + 7.0);
+          vec3 dirt = mix(dirtBase * vec3(0.84, 0.84, 0.76), dirtBase * vec3(1.0, 1.0, 0.98), smoothstep(0.25, 0.85, dbig * 0.7 + dmid * 0.3));
+          dirt = mix(dirt, dirtBase * vec3(1.05, 1.04, 0.96), smoothstep(0.66, 0.85, dbig) * 0.5) * (0.95 + 0.08 * fine);
+          // close-up path: scattered pebbles and fine grain
+          vec2 pc = floor(xz * 4.0); vec2 pf = fract(xz * 4.0) - 0.5;
+          vec2 po = vec2(h21(pc + 1.3), h21(pc + 8.7)) * 0.5 - 0.25;
+          float pr = 0.06 + 0.07 * h21(pc + 3.1);
+          float peb = (1.0 - smoothstep(pr * 0.75, pr, length(pf - po))) * step(0.5, h21(pc + 4.1));
+          float pebShade = smoothstep(-pr, pr, dot(pf - po, vec2(-0.7, -0.7)));   // lit on the sun side
+          vec3 pebC = dirtBase * mix(vec3(0.70, 0.68, 0.62), vec3(1.08, 1.07, 1.02), h21(pc + 6.6)) * mix(0.75, 1.10, pebShade);
+          dirt = mix(dirt, pebC, peb * near);
+          dirt = mix(dirt, dirt * vec3(0.9, 0.88, 0.84), (1.0 - smoothstep(pr, pr * 1.6, length(pf - po + vec2(0.03, -0.03)))) * (1.0 - peb) * step(0.5, h21(pc + 4.1)) * near * 0.6);
+          dirt *= 1.0 + (n2(xz * 48.0) - 0.5) * 0.16 * near + (n2(xz * 14.0 + 4.0) - 0.5) * 0.10 * near;
+  return dirt;
+}
+// Cut-stone blocks in running bond. Returns colour multiplier; d = vec2(uv in block, edge distance)
+vec3 stoneBlocks(vec2 p, vec3 base, float bw, float bh){
+  float row = floor(p.y / bh);
+  float x = p.x / bw + mod(row, 2.0) * 0.5;
+  vec2 cell = vec2(floor(x), row);
+  vec2 f = vec2(fract(x), fract(p.y / bh));
+  float id = h21(cell + 7.1);
+  vec2 e = min(f, 1.0 - f) * vec2(bw, bh);                 // distance to block edge in metres
+  float edge = min(e.x, e.y);
+  float mortar = 1.0 - smoothstep(0.011, 0.02, edge);
+  vec3 c = base * (0.86 + 0.26 * id);
+  c = mix(c, c * vec3(1.02, 0.86, 0.92), smoothstep(0.6, 0.95, h21(cell + 2.3)));   // some rosy blocks
+  c = hueShift(c, id - 0.5);
+  c *= 0.94 + 0.12 * fbm(p * 3.0 + id * 10.0);            // chalky surface
+  c *= 1.0 + 0.16 * (1.0 - smoothstep(0.015, 0.06, (1.0 - f.y) * bh)); // lit top bevel
+  c *= 1.0 - 0.14 * (1.0 - smoothstep(0.015, 0.05, f.y * bh));         // shaded bottom bevel
+  c *= 1.0 - 0.07 * (1.0 - smoothstep(0.015, 0.05, (1.0 - f.x) * bw));
+  vec3 grout = base * vec3(0.55, 0.42, 0.44);
+  return mix(c, grout, mortar);
+}
+`;
+
+// Flags: every flag has its own amplitude / wave length / speed, and gusts roll across the row from one side,
+// so neighbouring flags lift, flutter and settle at slightly different moments.
+const FLAG_UNIFORMS = "\nuniform float uTime; uniform float uPhase; uniform vec3 uChar;";
+const FLAG_WAVE = `
+  float along = clamp(position.x, 0.0, 1.0);
+  vec3 fw = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+  float gust = 0.5 + 0.5 * sin(uTime * 0.45 - fw.x * 0.16 + uPhase * 0.25);
+  gust = 0.45 + 0.55 * gust * (0.75 + 0.25 * sin(uTime * 1.7 + fw.x * 0.5 + uPhase));
+  float wave = sin(along * uChar.y - uTime * uChar.z + uPhase) * 0.12 * uChar.x * (0.55 + 0.45 * gust);
+  float flutter = sin(along * 15.0 - uTime * uChar.z * 2.2 + uPhase * 1.7) * 0.03 * along * gust;
+  float ripple = sin(position.y * 5.0 + uTime * 2.6 + uPhase) * 0.03;
+  transformed.z += (wave + flutter + ripple) * along;
+  transformed.y -= (1.0 - gust) * 0.14 * along * along;          // droops a little in the lulls`;
+function flagDepthMaterial(u) {
+  const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
+  d.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, u);
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>" + FLAG_UNIFORMS)
+      .replace("#include <begin_vertex>", "#include <begin_vertex>" + FLAG_WAVE);
+  };
+  return d;
+}
+
+// Path painted into the grass: a soft mask drawn from the path centreline (exported from Blender)
+const MASK_BOUNDS = { x: -33, z: -40, w: 64, h: 66 };
+const maskCanvas = document.createElement("canvas");
+maskCanvas.width = maskCanvas.height = 2048;
+const pathMaskTex = new THREE.CanvasTexture(maskCanvas);
+pathMaskTex.flipY = false; pathMaskTex.colorSpace = THREE.NoColorSpace;
+const maskUniform = { value: pathMaskTex };
+const maskBoundsUniform = { value: new THREE.Vector4(MASK_BOUNDS.x, MASK_BOUNDS.z, 1 / MASK_BOUNDS.w, 1 / MASK_BOUNDS.h) };
+function drawPathMask(samples) {
+  const ctx = maskCanvas.getContext("2d");
+  const sx = maskCanvas.width / MASK_BOUNDS.w, sz = maskCanvas.height / MASK_BOUNDS.h;
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, maskCanvas.width, maskCanvas.height);
+  ctx.globalCompositeOperation = "lighten";
+  for (const [x, z, hw] of samples) {
+    const px = (x - MASK_BOUNDS.x) * sx, pz = (z - MASK_BOUNDS.z) * sz;
+    const outer = (hw + 0.45) * sx, inner = Math.max(0, hw - 0.4) * sx;
+    const g = ctx.createRadialGradient(px, pz, inner, px, pz, outer);
+    g.addColorStop(0, "#fff"); g.addColorStop(1, "#000");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(px, pz, outer, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalCompositeOperation = "source-over";
+  pathMaskTex.needsUpdate = true;
+}
+
+function makeStyled(name, opts = {}) {
+  const st = MAT_STYLE[name] || (name.startsWith("Tree_Canopy") ? MAT_STYLE.Tree_Canopy : { pattern: "none", color: opts.fallback || "#cccccc" });
+  const m = new THREE.MeshStandardMaterial({ color: new THREE.Color(st.color), roughness: 0.92, metalness: 0,
+                                             side: opts.doubleSide ? THREE.DoubleSide : THREE.FrontSide });
+  m.name = name;
+  const pat = PATTERN[st.pattern];
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uPattern = { value: pat };
+    shader.uniforms.uNight = nightUniform;
+    shader.uniforms.uGlow = { value: GLOW[name] || 0 };
+    shader.uniforms.uPathMask = maskUniform;
+    shader.uniforms.uMaskB = maskBoundsUniform;
+    shader.uniforms.uStops = { value: opts.stops || canopyStops };
+    shader.uniforms.uRange = { value: opts.range || new THREE.Vector2(4.1, 8.7777) };
+    shader.uniforms.uPos = { value: canopyPos };
+    if (opts.flag) Object.assign(shader.uniforms, opts.flag);
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vWPos; varying vec3 vWNrm; varying vec3 vLocal;" +
+               (opts.flag ? FLAG_UNIFORMS : ""))
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvLocal = position;" + (opts.flag ? FLAG_WAVE : ""))
+      .replace("#include <worldpos_vertex>", `#include <worldpos_vertex>
+          vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+          vWNrm = normalize(mat3(modelMatrix) * objectNormal);`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vLocal;\n" + SHADER_LIB)
+      .replace("vec4 diffuseColor = vec4( diffuse, opacity );", `
+        vec4 diffuseColor = vec4( diffuse, opacity );
+        vec3 N = normalize(vWNrm); vec3 P = vWPos;
+        vec2 wallUV = abs(N.x) > abs(N.z) ? vec2(P.z, P.y) : vec2(P.x, P.y);
+        bool flatTop = abs(N.y) > 0.7;
+        if (uPattern == 1) {
+          diffuseColor.rgb = flatTop ? stoneBlocks(P.xz, diffuse, 0.56, 0.28) : stoneBlocks(wallUV, diffuse, 0.58, 0.29);
+        } else if (uPattern == 2) {            // columns: smooth stone, no seams
+          diffuseColor.rgb = diffuse * (0.97 + 0.06 * fbm(wallUV * 2.5));
+        } else if (uPattern == 3) {            // mottled grass
+          float big = fbm(P.xz * 0.09); float mid = fbm(P.xz * 0.45 + 3.0); float fine = n2(P.xz * 6.0);
+          float near = 1.0 - smoothstep(0.03, 0.12, length(fwidth(P.xz)));   // close-up detail fades in as you zoom
+          vec3 dark = vec3(0.20, 0.55, 0.13), light = vec3(0.46, 0.80, 0.18), sun = vec3(0.66, 0.90, 0.26);
+          vec3 c = mix(dark, light, smoothstep(0.25, 0.85, big * 0.7 + mid * 0.3));
+          c = mix(c, sun, smoothstep(0.66, 0.85, big) * 0.5);
+          c *= 0.95 + 0.08 * fine;
+          // close-up grass: darker clumps, light blade strokes, a few dark specks
+          float tuft = smoothstep(0.6, 0.82, n2(P.xz * 3.2 + 9.0)) * smoothstep(0.35, 0.7, n2(P.xz * 9.0 + 2.0));
+          float b1 = n2(vec2(P.x * 40.0, P.z * 10.0)), b2 = n2(vec2(P.x * 11.0 + 7.0, P.z * 42.0));
+          float blades = smoothstep(0.62, 0.92, max(b1, b2));
+          float speck = smoothstep(0.84, 0.96, n2(P.xz * 26.0 + 1.7));
+          c *= mix(1.0, 0.84, tuft * near);
+          c = mix(c, c * vec3(1.20, 1.14, 0.84), blades * near * 0.5);
+          c = mix(c, c * 0.72, speck * near * 0.4);
+          // dirt path painted in: soft mask + ragged noise so grass thins out into the dirt
+          float pm = texture2D(uPathMask, (P.xz - uMaskB.xy) * uMaskB.zw).r;
+          float rag = (fbm(P.xz * 1.6 + 5.0) - 0.5) * 0.26 + (n2(P.xz * 8.0) - 0.5) * 0.09 + (n2(P.xz * 26.0) - 0.5) * 0.07 * near;
+          float pt = smoothstep(0.37, 0.64, pm + rag * (1.0 - abs(pm * 2.0 - 1.0)) * 1.2);
+          vec3 dirt = dirtAt(P.xz, near, fine);
+          c = mix(c, c * vec3(0.93, 0.90, 0.72), smoothstep(0.12, 0.45, pm) * (1.0 - pt) * 0.7);   // worn, sun-dried grass at the edge
+          c = mix(c, dirt, pt);
+          diffuseColor.rgb = flatTop ? c : diffuse;
+          if (!flatTop) diffuseColor.rgb = dark;   // no soil edge: the island is flat on the ground
+        } else if (uPattern == 4) {
+          diffuseColor.rgb = vec3(0.20, 0.55, 0.13);
+        } else if (uPattern == 5) {            // dirt path: same painterly mottling as the grass, in dirt tones
+          float big = fbm(P.xz * 0.09 + 11.0); float mid = fbm(P.xz * 0.45 + 7.0); float fine = n2(P.xz * 6.0);
+          vec3 dark = diffuse * vec3(0.80, 0.72, 0.66), light = diffuse * vec3(1.04, 1.0, 0.96), sun = diffuse * vec3(1.12, 1.07, 0.95);
+          vec3 c = mix(dark, light, smoothstep(0.25, 0.85, big * 0.7 + mid * 0.3));
+          c = mix(c, sun, smoothstep(0.66, 0.85, big) * 0.5);
+          diffuseColor.rgb = c * (0.95 + 0.08 * fine);
+        } else if (uPattern == 6) {            // terracotta roof: tile courses
+          float f = fract(P.y / 0.16 + 0.5 * step(0.7, abs(N.y)) * fract(P.x * 3.0));
+          float id = h21(floor(vec2(P.x * 2.6 + P.z * 2.6, P.y / 0.16)));
+          vec3 c = diffuse * (0.88 + 0.22 * id);
+          diffuseColor.rgb = c * (0.95 + 0.1 * fbm(P.xz * 4.0));
+        } else if (uPattern == 7) {            // bark streaks
+          float s = fbm(vec2(atan(vLocal.x, vLocal.z) * 3.0, P.y * 0.8));
+          diffuseColor.rgb = diffuse * (0.75 + 0.45 * s);
+        } else if (uPattern == 8) {            // canopy: Blender Tree_Canopy ramp (local Blender z = three local y)
+          float bz = vLocal.y, bx = vLocal.x, by = -vLocal.z;
+          float zn = clamp((bz - uRange.x) / (uRange.y - uRange.x), 0.0, 1.0);
+          float band = floor(zn * 6.0);
+          float scallop = abs(sin(atan(by, bx) * 11.0 + band * 1.7)) * 0.045;
+          float nz = (n3(vec3(bx, by, bz) * 1.2) - 0.5) * 0.08;
+          float v = (zn + scallop + nz) * 6.0;
+          float t = (floor(v) + fract(v) * 0.45) / 6.0;
+          diffuseColor.rgb = rampCol(t);
+        } else if (uPattern == 10) {           // cream border: same surface as the path
+          float near = 1.0 - smoothstep(0.03, 0.12, length(fwidth(P.xz)));
+          diffuseColor.rgb = dirtAt(P.xz, near, n2(P.xz * 6.0));
+        } else if (uPattern == 9) {
+          diffuseColor.rgb = diffuse * (0.95 + 0.08 * fbm((flatTop ? P.xz : wallUV) * 3.0));
+        }
+        // soft ambient occlusion where things meet the ground
+        if (uPattern == 1 || uPattern == 2 || uPattern == 7) diffuseColor.rgb *= mix(0.62, 1.0, smoothstep(0.0, 1.8, P.y));
+        // night lights (after Orlando's dusk photo of the real gate)
+        vec3 nightGlow = vec3(0.0);
+        if (uNight > 0.001 && uGlow > 0) {
+          vec3 LED = vec3(0.30, 1.0, 0.50), WARM = vec3(1.0, 0.72, 0.42), COOL = vec3(0.80, 1.0, 0.90);
+          if (uGlow == 1) nightGlow = LED * 0.55;                                              // frieze field: green LED strip
+          else if (uGlow == 2) nightGlow = LED * (0.06 + 0.5 * max(0.0, -N.y));                // band trim: green wash, brightest underneath
+          else if (uGlow == 3) nightGlow = LED * 0.35 * (1.0 - abs(N.y));                     // cornice edge line
+          else if (uGlow == 4) nightGlow = COOL * 0.42 * exp(-max(P.y, 0.0) / 1.9);           // columns: uplight from the base
+          else if (uGlow == 5) nightGlow = WARM * (0.28 + 0.9 * max(0.0, -N.y)) * smoothstep(0.8, 4.4, P.y);  // arch soffits: warm downlight
+          else if (uGlow == 6) nightGlow = WARM * (0.05 + 0.10 * exp(-max(P.y, 0.0) / 2.0));           // walls: faint warm spill at the base
+          else if (uGlow == 7) nightGlow = diffuse * 0.6;                                      // wheel hub / gold
+          else if (uGlow == 8) nightGlow = WARM * 0.75;                                        // lamps, kiosk + tent interiors
+          else if (uGlow == 9) nightGlow = WARM * 0.18;
+          else if (uGlow == 10) nightGlow = WARM * 0.22;                                       // interiors: low warm glow                                        // tent gold trim
+          nightGlow *= uNight;
+        }
+        `)
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n        totalEmissiveRadiance += nightGlow;")
+      .replace("#include <opaque_fragment>", `
+        // painterly grade: warm in the light, cool violet in shadow
+        float lum = dot(outgoingLight, vec3(0.299, 0.587, 0.114));
+        float alb = max(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)), 0.02);
+        float lit = smoothstep(0.55, 1.35, lum / alb);
+        outgoingLight *= mix(vec3(0.90, 0.82, 1.06), vec3(1.06, 1.00, 0.90), lit);
+        #include <opaque_fragment>`);
+  };
+  return m;
+}
+const canopyStops = ["#24402c", "#2f5a36", "#3f7d37", "#58a23a", "#78c43f", "#9cdb4b", "#c3f060"].map((h) => new THREE.Color(h));
+const canopyPos = [0.0, 0.2, 0.38, 0.55, 0.72, 0.88, 1.0];
+const CANOPY_TINT = { B: [0.85, 1.0, 1.15], C: [1.25, 1.05, 0.75], D: [1.05, 1.08, 0.95] };  // matches the Blender variants
+
+const flagUniforms = [];
+// ---------------------------------------------------------------------------
+// Night (dusk) mode: twilight sky, moonlit fill, lights on the gate. 0 = day, 1 = night.
+// ---------------------------------------------------------------------------
+const nightUniform = { value: 0 };
+let nightTarget = 0;
+let postReady = false;   // bloom / grade passes are created further down
+const GLOW = { BO_FriezePanel: 1, BO_Trim: 2, BO_Roof: 3, BO_Column: 4, BO_ArchInner: 5, BO_Wall: 6,
+               Ride_Hub: 7, Ride_Gold: 7, Kiosk_Lamp: 8, Kiosk_Interior: 10, Tent_Interior: 10, Tent_Gold: 9 };
+const NIGHT_STOPS = ["#2a2d55", "#e8a9b6", "#b49bd2", "#6d7cc2", "#34498f", "#1b2659"].map((h) => new THREE.Color(h));
+const dayStops = [0, 1, 2, 3, 4, 5].map(() => new THREE.Color());
+const DAY = { hemiSky: new THREE.Color(), hemiGround: new THREE.Color(0xe0b88a), hemiI: 0.95, key: new THREE.Color(0xffdcaa), keyI: 4.4,
+              rim: new THREE.Color(0xfff0d8), rimI: 1.1, bloomS: 0.28, bloomT: 0.82, sat: 1.2, vig: 0.22 };
+const NIGHT = { hemiSky: new THREE.Color(0x7484c8), hemiGround: new THREE.Color(0x3d3352), hemiI: 0.78, key: new THREE.Color(0xc4c6ff), keyI: 1.6,
+                rim: new THREE.Color(0xffc9a0), rimI: 0.55, bloomS: 0.8, bloomT: 0.55, sat: 1.12, vig: 0.34 };
+const logoMats = [];
+function updateSky() {
+  const n = nightUniform.value;
+  for (let i = 0; i < 6; i++) sweepMat.uniforms["c" + i].value.copy(dayStops[i]).lerp(NIGHT_STOPS[i], n);
+  hemi.color.copy(DAY.hemiSky).lerp(NIGHT.hemiSky, n);
+  hemi.groundColor.copy(DAY.hemiGround).lerp(NIGHT.hemiGround, n);
+  hemi.intensity = THREE.MathUtils.lerp(DAY.hemiI, NIGHT.hemiI, n);
+  key.color.copy(DAY.key).lerp(NIGHT.key, n); key.intensity = THREE.MathUtils.lerp(DAY.keyI, NIGHT.keyI, n);
+  rim.color.copy(DAY.rim).lerp(NIGHT.rim, n); rim.intensity = THREE.MathUtils.lerp(DAY.rimI, NIGHT.rimI, n);
+  if (postReady) {
+    bloom.strength = THREE.MathUtils.lerp(DAY.bloomS, NIGHT.bloomS, n); bloom.threshold = THREE.MathUtils.lerp(DAY.bloomT, NIGHT.bloomT, n);
+    grade.uniforms.uSat.value = THREE.MathUtils.lerp(DAY.sat, NIGHT.sat, n); grade.uniforms.uVig.value = THREE.MathUtils.lerp(DAY.vig, NIGHT.vig, n);
+  }
+  for (const m of logoMats) m.emissiveIntensity = 0.4 * n;
+  document.documentElement.style.setProperty("--stage", "#" + sweepMat.uniforms.c0.value.getHexString());
+}
+// cream border around the island: lit sand surface, cut out with the mask (hard edge)
+apronMat = makeStyled("Apron_Sand");
+apronMat.alphaMap = apronTex; apronMat.alphaTest = 0.5; apronMat.alphaToCoverage = true;
+apron.material = apronMat; apron.receiveShadow = true;
+const GROUND_CREAM = "#e6dca4";   // border around the grass ~ the path colour
+let currentPreset = "sky";
+function applyPreset(name) {
+  const p = PRESETS[name]; currentPreset = name;
+  const stops = (p.stops || [0, 0.2, 0.4, 0.6, 0.8, 1].map((t) => "#" + new THREE.Color(p.horizon).lerp(new THREE.Color(p.top), t).getHexString())).slice();
+  stops.forEach((hex, i) => dayStops[i].set(hex));
+  DAY.hemiSky.set(p.fill).lerp(new THREE.Color(0xffffff), 0.35);
+  updateSky();
+  document.querySelectorAll(".swatch").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.preset === name)));
+  try { localStorage.setItem("nysf-backdrop-v2", name); } catch (e) {}
+}
+let startPreset = "sky";
+try { const s = localStorage.getItem("nysf-backdrop-v2"); if (s && PRESETS[s]) startPreset = s; } catch (e) {}
+applyPreset(startPreset);
+document.querySelectorAll(".swatch").forEach((b) => b.addEventListener("click", () => applyPreset(b.dataset.preset)));
+
+// ---------------------------------------------------------------------------
+// Camera + controls
+// ---------------------------------------------------------------------------
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true; controls.dampingFactor = 0.07;
+controls.minDistance = 14; controls.maxDistance = 130;
+controls.maxPolarAngle = Math.PI * 0.47;
+controls.autoRotate = !reduceMotion; controls.autoRotateSpeed = 0.4;
+
+const VIEWS = {
+  overview: { pos: [40, 30, 62], target: [0, 2.5, -2] },
+  front:    { pos: [0, 5.5, 50],  target: [0, 4.8, 0] },
+  back:     { pos: [-10, 12, -58], target: [0, 4.2, 0] },
+};
+let tween = null;
+function goTo(name) {
+  const v = VIEWS[name];
+  tween = { t: reduceMotion ? 1 : 0, fromP: camera.position.clone(), fromT: controls.target.clone(),
+            toP: new THREE.Vector3(...v.pos), toT: new THREE.Vector3(...v.target) };
+}
+camera.position.set(...VIEWS.overview.pos);
+controls.target.set(...VIEWS.overview.target);
+
+// ---------------------------------------------------------------------------
+// Model
+// ---------------------------------------------------------------------------
+let groundNodes = [];
+// Ferris wheel: separate small model (pkg.wheel). Rotor spins about its local X (the axle);
+// each gondola counter-rotates by the same angle so it stays level.
+let wheelRotor = null, wheelGondolas = [], wheelAngle = 0;
+const WHEEL_SPEED = 0.12;   // rad/s (~52 s per turn)
+function onWheel(gltf) {
+  gltf.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    o.material = makeStyled(o.material?.name || "", { fallback: "#" + o.material.color.getHexString() });
+    o.castShadow = true; o.receiveShadow = true;
+  });
+  wheelRotor = gltf.scene.getObjectByName("Ferris_Rotor");
+  wheelGondolas = wheelRotor ? wheelRotor.children.filter((c) => c.name.startsWith("Gondola_")) : [];
+  scene.add(gltf.scene);
+}
+// Food kiosk: separate small static model (pkg.kiosk), structure only.
+function onKiosk(gltf) {
+  gltf.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    o.material = makeStyled(o.material?.name || "", { fallback: "#" + o.material.color.getHexString() });
+    o.castShadow = true; o.receiveShadow = true;
+  });
+  scene.add(gltf.scene);
+}
+// Circus tent: separate small static model (pkg.tent), next to the food kiosk. Fabric is thin, so show both sides.
+function onTent(gltf) {
+  gltf.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    o.material = makeStyled(o.material?.name || "", { fallback: "#" + o.material.color.getHexString(), doubleSide: true });
+    o.castShadow = true; o.receiveShadow = true;
+  });
+  scene.add(gltf.scene);
+}
+let apronReady = false;
+function setGround(on) {
+  groundNodes.forEach((g) => { g.visible = on; });
+  apron.visible = on && apronReady;
+  floor.position.y = on ? -0.05 : -0.02;   // grass is flush with the ground: only the top shows
+  catcher.position.y = floor.position.y + 0.01;
+  apron.position.y = floor.position.y + 0.015;   // above the shadow catcher, below the grass
+  catcher.visible = true;
+  document.getElementById("btn-ground").setAttribute("aria-pressed", String(on));
+  try { localStorage.setItem("nysf-ground", on ? "1" : "0"); } catch (e) {}
+}
+function onModel(gltf) {
+  groundNodes = ["Ground_Grass"].map((n) => gltf.scene.getObjectByName(n)).filter(Boolean);
+  const pathMesh = gltf.scene.getObjectByName("Ground_Path");   // replaced by the path painted into the grass
+  if (pathMesh) pathMesh.visible = false;
+  const replacedTree = gltf.scene.getObjectByName("Tree_03");   // the Ferris wheel stands here now (behind the left wing)
+  if (replacedTree) replacedTree.visible = false;
+  // Front avenue (Tree_06–Tree_15) comes straight from the .blend export.
+  gltf.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    const isFlag = o.name.startsWith("Flag_") || o.parent?.name?.startsWith("Flag_");
+    let matName = o.material?.name || "";
+    if (matName.startsWith("Logo") || o.name.startsWith("Logo") || o.parent?.name === "Logo") {
+      o.material = new THREE.MeshStandardMaterial({ color: o.material.color, roughness: 0.8, emissive: o.material.color, emissiveIntensity: 0.4 * nightUniform.value });
+      logoMats.push(o.material);
+    } else if (isFlag) {
+      const ph = Number(o.userData?.wave_phase ?? Math.random() * 6);
+      const rnd = (k) => { const v = Math.sin(ph * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
+      const u = { uTime: { value: 0 }, uPhase: { value: ph },
+                  uChar: { value: new THREE.Vector3(0.75 + 0.5 * rnd(1), 5.0 + 2.5 * rnd(2), 3.4 + 1.6 * rnd(3)) } };  // amp, wave length, speed
+      flagUniforms.push(u);
+      o.material = makeStyled("Flag_Navy", { doubleSide: true, flag: u });
+      o.customDepthMaterial = flagDepthMaterial(u);
+    } else {
+      const opts = { fallback: "#" + o.material.color.getHexString() };
+      if (matName.startsWith("Tree_Canopy")) {
+        o.geometry.computeBoundingBox();
+        opts.range = new THREE.Vector2(o.geometry.boundingBox.min.y, o.geometry.boundingBox.max.y);
+        const tint = CANOPY_TINT[matName.slice(12)] || [1, 1, 1];
+        opts.stops = canopyStops.map((c) => new THREE.Color(Math.min(1, c.r * tint[0]), Math.min(1, c.g * tint[1]), Math.min(1, c.b * tint[2])));
+      }
+      if (matName === "BO_Path") {            // lie flat: no raised edge shading, no self shadow
+        const n = o.geometry.attributes.normal;
+        for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
+        n.needsUpdate = true;
+      }
+      o.material = makeStyled(matName, opts);
+    }
+    o.castShadow = o.material.name !== "BO_Path"; o.receiveShadow = true;
+  });
+  scene.add(gltf.scene);
+  const grassMesh = [];
+  gltf.scene.getObjectByName("Ground_Grass")?.traverse((o) => { if (o.isMesh && o.material.name === "BO_Grass") grassMesh.push(o); });
+  if (grassMesh[0]) { drawApron(grassMesh[0]); apronReady = true; }
+  let groundOn = true;
+  try { if (localStorage.getItem("nysf-ground") === "0") groundOn = false; } catch (e) {}
+  setGround(groundOn);
+  statusEl.hidden = true;
+}
+function onFail(err) { statusEl.textContent = "The model didn't load. Reload the page to try again."; console.error(err); }
+// Models are Draco-compressed GLBs served next to this page (see /models).
+const draco = new DRACOLoader().setDecoderPath("https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/");
+const loader = new GLTFLoader().setDRACOLoader(draco);
+fetch("models/path.json")
+  .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+  .then((d) => { if (Array.isArray(d.path)) drawPathMask(d.path); })
+  .catch((e) => console.error("Path data failed to load", e))
+  .finally(() => {
+    loader.load("models/nysf_gates.glb", onModel, undefined, onFail);
+    loader.load("models/ferris_wheel.glb", onWheel, undefined, (e) => console.error("Ferris wheel failed to load", e));
+    loader.load("models/circus_tent.glb", onTent, undefined, (e) => console.error("Circus tent failed to load", e));
+    loader.load("models/food_kiosk.glb", onKiosk, undefined, (e) => console.error("Food kiosk failed to load", e));
+  });
+setGround(true);
+
+// ---------------------------------------------------------------------------
+// Post: gentle bloom on the sunlit highlights + saturation lift and soft vignette
+// ---------------------------------------------------------------------------
+const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+const composer = new EffectComposer(renderer, rt);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.28, 0.7, 0.82);
+composer.addPass(bloom);
+const grade = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uSat: { value: 1.2 }, uVig: { value: 0.22 } },
+  vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }",
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uSat; uniform float uVig; varying vec2 vUv;
+    void main(){ vec4 c = texture2D(tDiffuse, vUv);
+      float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+      c.rgb = max(mix(vec3(l), c.rgb, uSat), 0.0);
+      float v = smoothstep(0.95, 0.35, length(vUv - 0.5) * 1.25);
+      c.rgb *= mix(1.0 - uVig, 1.0, v);
+      gl_FragColor = c; }`,
+});
+composer.addPass(grade);
+composer.addPass(new OutputPass());
+postReady = true; updateSky();
+
+// ---------------------------------------------------------------------------
+// UI
+// ---------------------------------------------------------------------------
+const spinBtn = document.getElementById("btn-spin");
+spinBtn.setAttribute("aria-pressed", String(controls.autoRotate));
+spinBtn.addEventListener("click", () => { controls.autoRotate = !controls.autoRotate; spinBtn.setAttribute("aria-pressed", String(controls.autoRotate)); });
+document.getElementById("btn-ground").addEventListener("click", (e) => setGround(e.currentTarget.getAttribute("aria-pressed") !== "true"));
+const nightBtn = document.getElementById("btn-night");
+function setNight(on, instant) {
+  nightTarget = on ? 1 : 0;
+  if (instant || reduceMotion) { nightUniform.value = nightTarget; updateSky(); }
+  nightBtn.setAttribute("aria-pressed", String(on));
+  try { localStorage.setItem("nysf-night", on ? "1" : "0"); } catch (e) {}
+}
+nightBtn.addEventListener("click", () => setNight(nightTarget < 0.5));
+const NIGHT_ENABLED = false;   // night mode is parked for now; flip to true and remove `hidden` from #btn-night to bring it back
+if (NIGHT_ENABLED) { try { if (localStorage.getItem("nysf-night") === "1") setNight(true, true); } catch (e) {} }
+document.getElementById("btn-overview").addEventListener("click", () => goTo("overview"));
+document.getElementById("btn-front").addEventListener("click", () => goTo("front"));
+document.getElementById("btn-back").addEventListener("click", () => goTo("back"));
+controls.addEventListener("start", () => { tween = null; });
+
+function resize() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  renderer.setSize(w, h, false);
+  composer.setPixelRatio(renderer.getPixelRatio());
+  composer.setSize(w, h);
+  const aspect = w / h;
+  camera.aspect = aspect;
+  camera.fov = aspect >= 1.2 ? 35 : aspect >= 0.8 ? 48 : 66;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize);
+resize();
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = clock.elapsedTime;
+  if (!reduceMotion) for (const u of flagUniforms) u.uTime.value = t;
+  if (wheelRotor && !reduceMotion) {
+    wheelAngle += dt * WHEEL_SPEED;
+    wheelRotor.rotation.x = wheelAngle;
+    for (const g of wheelGondolas) g.rotation.x = -wheelAngle;
+  }
+  if (tween) {
+    tween.t = Math.min(1, tween.t + dt / 1.2);
+    const e = tween.t < 0.5 ? 2 * tween.t * tween.t : 1 - Math.pow(-2 * tween.t + 2, 2) / 2;
+    camera.position.lerpVectors(tween.fromP, tween.toP, e);
+    controls.target.lerpVectors(tween.fromT, tween.toT, e);
+    if (tween.t >= 1) tween = null;
+  }
+  if (nightUniform.value !== nightTarget) {
+    const step = dt / 1.6;
+    nightUniform.value = nightTarget > nightUniform.value ? Math.min(nightTarget, nightUniform.value + step) : Math.max(nightTarget, nightUniform.value - step);
+    updateSky();
+  }
+  controls.update();
+  followView(controls.getAzimuthalAngle());
+  composer.render();
+});
+</script>
+
+
+</body>
+</html>
