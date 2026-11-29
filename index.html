@@ -621,7 +621,10 @@ function viewPos(name) {
 }
 function applyFit() {
   const d = VIEW_DIST * fitFactor();
-  controls.minDistance = d * 0.999;    // no zooming in past the default view
+  // Limited zoom-in: touch screens (phones/tablets) can get to half the default distance,
+  // mouse/trackpad users only about three-quarters. The default view itself is unchanged.
+  const touch = window.matchMedia("(pointer: coarse)").matches;
+  controls.minDistance = d * (touch ? 0.5 : 0.75);
   controls.maxDistance = d * 1.6;
 }
 let tween = null;
