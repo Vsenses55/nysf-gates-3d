@@ -490,7 +490,7 @@ function makeStyled(name, opts = {}) {
           float near = 1.0 - smoothstep(0.03, 0.12, length(fwidth(P.xz)));
           diffuseColor.rgb = dirtAt(P.xz, near, n2(P.xz * 6.0));
         } else if (uPattern == 12) {           // grass tufts: deep green at the base -> sunny lime tips
-          float hgt = smoothstep(0.0, 1.9, P.y);
+          float hgt = smoothstep(0.0, 1.1, P.y);
           diffuseColor.rgb = mix(diffuse * vec3(0.42, 0.55, 0.40), diffuse * vec3(1.18, 1.16, 0.92), hgt);
         } else if (uPattern == 11) {           // earth base: layered soil, darker toward the bottom
           float d = clamp(-(P.y - (${BASE_TOP.toFixed(3)})) / ${BASE_T.toFixed(3)}, 0.0, 1.0);
