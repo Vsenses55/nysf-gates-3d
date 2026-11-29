@@ -507,6 +507,13 @@ function makeStyled(name, opts = {}) {
 }
 const canopyStops = ["#24402c", "#2f5a36", "#3f7d37", "#58a23a", "#78c43f", "#9cdb4b", "#c3f060"].map((h) => new THREE.Color(h));
 const canopyPos = [0.0, 0.2, 0.38, 0.55, 0.72, 0.88, 1.0];
+// Autumn ramps (dark underside -> sunlit top), after Orlando's autumn tree reference
+const AUTUMN = [
+  ["#6e2a10", "#a3401a", "#d25e26", "#ea7c2e", "#f39a3a", "#f8b84e", "#fbd36c"].map((h) => new THREE.Color(h)),   // orange
+  ["#561a1e", "#86252a", "#b8382f", "#d65236", "#e66f3c", "#ef8e4c", "#f5ae63"].map((h) => new THREE.Color(h)),   // red
+  ["#6b4512", "#9a6518", "#c98a1f", "#e1a62c", "#efbf3d", "#f6d355", "#fbe37a"].map((h) => new THREE.Color(h)),   // gold
+];
+const AUTUMN_ORDER = [0, 1, 2, 0, 2, 1, 0, 2, 1, 0];
 const CANOPY_TINT = { B: [0.85, 1.0, 1.15], C: [1.25, 1.05, 0.75], D: [1.05, 1.08, 0.95] };  // matches the Blender variants
 
 const flagUniforms = [];
@@ -675,6 +682,10 @@ function onModel(gltf) {
         opts.range = new THREE.Vector2(o.geometry.boundingBox.min.y, o.geometry.boundingBox.max.y);
         const tint = CANOPY_TINT[matName.slice(12)] || [1, 1, 1];
         opts.stops = canopyStops.map((c) => new THREE.Color(Math.min(1, c.r * tint[0]), Math.min(1, c.g * tint[1]), Math.min(1, c.b * tint[2])));
+        // Path avenue (Tree_06..Tree_15): autumn colours, mixed orange / red / gold along the row
+        let t = o, num = -1;
+        while (t) { const m = /^Tree_(\d\d)$/.exec(t.name); if (m) { num = Number(m[1]); break; } t = t.parent; }
+        if (num >= 6 && num <= 15) opts.stops = AUTUMN[AUTUMN_ORDER[num - 6]];
       }
       if (matName === "BO_Path") {            // lie flat: no raised edge shading, no self shadow
         const n = o.geometry.attributes.normal;
