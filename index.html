@@ -263,7 +263,7 @@ scene.add(rim);
 // Storybook materials. Every surface gets a procedural pattern in world space plus the same
 // painterly grade: warm lit side, cool violet shadow side, soft darkening near the ground.
 // ---------------------------------------------------------------------------
-const PATTERN = { none: 0, stone: 1, drum: 2, grass: 3, soil: 4, flagstone: 5, roof: 6, bark: 7, canopy: 8, trim: 9, sand: 10, earth: 11, plant: 12 };
+const PATTERN = { none: 0, stone: 1, drum: 2, grass: 3, soil: 4, flagstone: 5, roof: 6, bark: 7, canopy: 8, trim: 9, sand: 10, earth: 11, plant: 12, rock: 13 };
 const MAT_STYLE = {
   BO_Wall:        { pattern: "stone",     color: "#eab689" },
   BO_ArchInner:   { pattern: "stone",     color: "#e08a58" },
@@ -273,6 +273,8 @@ const MAT_STYLE = {
   BO_Roof:        { pattern: "roof",      color: "#b8432a" },
   BO_Grass:       { pattern: "grass",     color: "#66b83c" },
   BO_Soil:        { pattern: "soil",      color: "#8a4a2c" },
+  Rock_Tan:       { pattern: "rock",      color: "#b49a7c" },   // low-poly stones
+  Rock_Grey:      { pattern: "rock",      color: "#9d928d" },
   Plant_Green:    { pattern: "plant",     color: "#7dbd2c" },   // path-side grass tufts
   Base_Earth:     { pattern: "earth",     color: "#8a4a2c" },
   Apron_Sand:     { pattern: "sand",      color: "#e9dfa6" },
@@ -489,8 +491,13 @@ function makeStyled(name, opts = {}) {
         } else if (uPattern == 10) {           // cream border: same surface as the path
           float near = 1.0 - smoothstep(0.03, 0.12, length(fwidth(P.xz)));
           diffuseColor.rgb = dirtAt(P.xz, near, n2(P.xz * 6.0));
+        } else if (uPattern == 13) {           // stones: faceted, with darker speckles and a shaded base
+          float spots = smoothstep(0.70, 0.80, n3(P * 2.6 + 7.0));
+          vec3 c = diffuse * (0.92 + 0.14 * n3(P * 1.3));
+          c = mix(c, diffuse * vec3(0.62, 0.55, 0.52), spots * 0.8);
+          diffuseColor.rgb = c * mix(0.72, 1.0, smoothstep(0.0, 0.55, P.y));
         } else if (uPattern == 12) {           // grass tufts: deep green at the base -> sunny lime tips
-          float hgt = smoothstep(0.0, 1.1, P.y);
+          float hgt = smoothstep(0.0, 1.5, P.y);
           diffuseColor.rgb = mix(diffuse * vec3(0.42, 0.55, 0.40), diffuse * vec3(1.18, 1.16, 0.92), hgt);
         } else if (uPattern == 11) {           // earth base: layered soil, darker toward the bottom
           float d = clamp(-(P.y - (${BASE_TOP.toFixed(3)})) / ${BASE_T.toFixed(3)}, 0.0, 1.0);
@@ -682,6 +689,16 @@ function onPlants(gltf) {
   });
   scene.add(gltf.scene);
 }
+// Stones: low-poly rocks scattered in open grass (pkg.stones). Flat-shaded facets come from the model.
+function onStones(gltf) {
+  gltf.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    o.material = makeStyled(o.material?.name || "Rock_Tan", { fallback: "#b49a7c" });
+    o.material.flatShading = true;
+    o.castShadow = true; o.receiveShadow = true;
+  });
+  scene.add(gltf.scene);
+}
 let apronReady = false;
 function setGround(on) {
   groundNodes.forEach((g) => { g.visible = on; });
@@ -760,6 +777,7 @@ fetch("models/path.json")
     loader.load("models/circus_tent.glb", onTent, undefined, (e) => console.error("Circus tent failed to load", e));
     loader.load("models/food_kiosk.glb", onKiosk, undefined, (e) => console.error("Food kiosk failed to load", e));
     loader.load("models/path_plants.glb", onPlants, undefined, (e) => console.error("Path plants failed to load", e));
+    loader.load("models/stones.glb", onStones, undefined, (e) => console.error("Stones failed to load", e));
   });
 setGround(true);
 
