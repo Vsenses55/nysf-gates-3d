@@ -437,7 +437,7 @@ function makeStyled(name, opts = {}) {
           c = mix(c, c * 0.72, speck * near * 0.4);
           // dirt path painted in: soft mask + ragged noise so grass thins out into the dirt
           float pm = texture2D(uPathMask, (P.xz - uMaskB.xy) * uMaskB.zw).r;
-          float rag = (fbm(P.xz * 1.6 + 5.0) - 0.5) * 0.26 + (n2(P.xz * 8.0) - 0.5) * 0.09 + (n2(P.xz * 26.0) - 0.5) * 0.07 * near;
+          float rag = (fbm(P.xz * 1.6 + 5.0) - 0.5) * 0.15 + (n2(P.xz * 8.0) - 0.5) * 0.045 + (n2(P.xz * 26.0) - 0.5) * 0.03 * near;
           float pt = smoothstep(0.37, 0.64, pm + rag * (1.0 - abs(pm * 2.0 - 1.0)) * 1.2);
           vec3 dirt = dirtAt(P.xz, near, fine);
           c = mix(c, c * vec3(0.93, 0.90, 0.72), smoothstep(0.12, 0.45, pm) * (1.0 - pt) * 0.7);   // worn, sun-dried grass at the edge
@@ -565,22 +565,38 @@ document.querySelectorAll(".swatch").forEach((b) => b.addEventListener("click", 
 // ---------------------------------------------------------------------------
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true; controls.dampingFactor = 0.07;
-controls.minDistance = 14; controls.maxDistance = 130;
+// zoom range is set in applyFit(): the default view is also the closest you can get
 controls.maxPolarAngle = Math.PI * 0.47;
 controls.autoRotate = !reduceMotion; controls.autoRotateSpeed = 0.4;
 
+// Every preset view sits at the same distance, far enough to see the whole island; narrower screens step back a bit more.
+const VIEW_DIST = 90;
 const VIEWS = {
-  overview: { pos: [40, 30, 62], target: [0, 2.5, -2] },
-  front:    { pos: [0, 5.5, 50],  target: [0, 4.8, 0] },
-  back:     { pos: [-10, 12, -58], target: [0, 4.2, 0] },
+  overview: { dir: [40, 27.5, 64],  target: [0, 2.5, -2] },
+  front:    { dir: [0, 0.075, 1],   target: [0, 4.0, -2] },
+  back:     { dir: [-10, 7.8, -58], target: [0, 4.2, 0] },
 };
+function fitFactor() {
+  const a = (canvas.clientWidth || window.innerWidth) / (canvas.clientHeight || window.innerHeight);
+  return a >= 1.2 ? 1 : a >= 0.8 ? 1.12 : 1.35;
+}
+function viewPos(name) {
+  const v = VIEWS[name];
+  return new THREE.Vector3(...v.dir).normalize().multiplyScalar(VIEW_DIST * fitFactor()).add(new THREE.Vector3(...v.target));
+}
+function applyFit() {
+  const d = VIEW_DIST * fitFactor();
+  controls.minDistance = d * 0.999;    // no zooming in past the default view
+  controls.maxDistance = d * 1.6;
+}
 let tween = null;
 function goTo(name) {
   const v = VIEWS[name];
   tween = { t: reduceMotion ? 1 : 0, fromP: camera.position.clone(), fromT: controls.target.clone(),
-            toP: new THREE.Vector3(...v.pos), toT: new THREE.Vector3(...v.target) };
+            toP: viewPos(name), toT: new THREE.Vector3(...v.target) };
 }
-camera.position.set(...VIEWS.overview.pos);
+applyFit();
+camera.position.copy(viewPos("overview"));
 controls.target.set(...VIEWS.overview.target);
 
 // ---------------------------------------------------------------------------
@@ -748,6 +764,7 @@ function resize() {
   camera.aspect = aspect;
   camera.fov = aspect >= 1.2 ? 35 : aspect >= 0.8 ? 48 : 66;
   camera.updateProjectionMatrix();
+  applyFit();
 }
 window.addEventListener("resize", resize);
 resize();
