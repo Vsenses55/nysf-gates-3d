@@ -299,6 +299,12 @@ const MAT_STYLE = {
   Kiosk_Counter:  { pattern: "none",      color: "#ece4da" },
   Kiosk_Interior: { pattern: "none",      color: "#5b3b2d" },
   Kiosk_Lamp:     { pattern: "none",      color: "#8e939a" },
+  Kiosk_Teal:     { pattern: "none",      color: "#2bb3c0" },   // second kiosk (left, by the Ferris wheel)
+  Lamp_Post:      { pattern: "none",      color: "#6f8072" },   // double-arm lamp posts at the centre arch
+  Lamp_Trim:      { pattern: "none",      color: "#b9653f" },
+  Lamp_Base:      { pattern: "none",      color: "#7d716a" },
+  Lamp_Shade:     { pattern: "none",      color: "#f09a4c" },
+  Lamp_Globe:     { pattern: "none",      color: "#fff1cf" },
 };
 
 const SHADER_LIB = `
@@ -568,7 +574,7 @@ const nightUniform = { value: 0 };
 let nightTarget = 0;
 let postReady = false;   // bloom / grade passes are created further down
 const GLOW = { BO_FriezePanel: 1, BO_Trim: 2, BO_Roof: 3, BO_Column: 4, BO_ArchInner: 5, BO_Wall: 6,
-               Ride_Hub: 7, Ride_Gold: 7, Kiosk_Lamp: 8, Kiosk_Interior: 10, Tent_Interior: 10, Tent_Gold: 9 };
+               Ride_Hub: 7, Ride_Gold: 7, Kiosk_Lamp: 8, Lamp_Globe: 8, Kiosk_Interior: 10, Tent_Interior: 10, Tent_Gold: 9 };
 const NIGHT_STOPS = ["#2a2d55", "#e8a9b6", "#b49bd2", "#6d7cc2", "#34498f", "#1b2659"].map((h) => new THREE.Color(h));
 const dayStops = [0, 1, 2, 3, 4, 5].map(() => new THREE.Color());
 const DAY = { hemiSky: new THREE.Color(), hemiGround: new THREE.Color(0xe0b88a), hemiI: 0.95, key: new THREE.Color(0xffdcaa), keyI: 4.4,
@@ -787,6 +793,8 @@ fetch("models/path.json")
     loader.load("models/food_kiosk.glb", onKiosk, undefined, (e) => console.error("Food kiosk failed to load", e));
     loader.load("models/path_plants.glb", onPlants, undefined, (e) => console.error("Path plants failed to load", e));
     loader.load("models/stones.glb", onStones, undefined, (e) => console.error("Stones failed to load", e));
+    loader.load("models/food_kiosk_2.glb", onKiosk, undefined, (e) => console.error("Second kiosk failed to load", e));
+    loader.load("models/lamp_posts.glb", onKiosk, undefined, (e) => console.error("Lamp posts failed to load", e));
   });
 setGround(true);
 
