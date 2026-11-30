@@ -189,7 +189,9 @@ function buildBase(pts) {
   const shape = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)));
   const geo = new THREE.ExtrudeGeometry(shape, { depth: BASE_T, bevelEnabled: false, curveSegments: 1 });
   geo.rotateX(-Math.PI / 2);                // shape plane -> ground plane, extrusion -> +Y
-  baseMesh = new THREE.Mesh(geo, makeStyled("Base_Earth"));
+  // one solid: the top cap IS the cream border (sand surface), the sides are the soil edge.
+  // (A separate border plane 5 mm above the cap used to z-fight and flicker.)
+  baseMesh = new THREE.Mesh(geo, [makeStyled("Apron_Sand"), makeStyled("Base_Earth")]);
   baseMesh.position.y = BASE_TOP - BASE_T;
   baseMesh.receiveShadow = true;
   scene.add(baseMesh);
@@ -530,13 +532,12 @@ function makeStyled(name, opts = {}) {
         // night lights (after Orlando's dusk photo of the real gate)
         vec3 nightGlow = vec3(0.0);
         if (uNight > 0.001 && uGlow > 0) {
-          vec3 LED = vec3(0.30, 1.0, 0.50), WARM = vec3(1.0, 0.72, 0.42), COOL = vec3(0.80, 1.0, 0.90);
-          if (uGlow == 1) nightGlow = LED * 0.55;                                              // frieze field: green LED strip
-          else if (uGlow == 2) nightGlow = LED * (0.06 + 0.5 * max(0.0, -N.y));                // band trim: green wash, brightest underneath
-          else if (uGlow == 3) nightGlow = LED * 0.35 * (1.0 - abs(N.y));                     // cornice edge line
-          else if (uGlow == 4) nightGlow = COOL * 0.42 * exp(-max(P.y, 0.0) / 1.9);           // columns: uplight from the base
-          else if (uGlow == 5) nightGlow = WARM * (0.28 + 0.9 * max(0.0, -N.y)) * smoothstep(0.8, 4.4, P.y);  // arch soffits: warm downlight
-          else if (uGlow == 6) nightGlow = WARM * (0.05 + 0.10 * exp(-max(P.y, 0.0) / 2.0));           // walls: faint warm spill at the base
+          vec3 LED = vec3(0.25, 1.0, 0.42), WARM = vec3(1.0, 0.72, 0.42), COOL = vec3(0.80, 1.0, 0.90);
+          if (uGlow == 2) {                    // gate: two thin green LED lines along the band (top + bottom of the frieze)
+            float d = min(min(abs(P.y - 5.72), abs(P.y - 6.18)), min(abs(P.y - 8.32), abs(P.y - 8.78)));
+            float ln = 1.0 - smoothstep(0.022, 0.055, d);
+            nightGlow = LED * 1.5 * ln * (1.0 - smoothstep(0.45, 0.8, abs(N.y)));
+          }
           else if (uGlow == 7) nightGlow = diffuse * 0.6;                                      // wheel hub / gold
           else if (uGlow == 8) nightGlow = WARM * 0.75;                                        // lamps, kiosk + tent interiors
           else if (uGlow == 9) nightGlow = WARM * 0.18;
@@ -573,14 +574,15 @@ const flagUniforms = [];
 const nightUniform = { value: 0 };
 let nightTarget = 0;
 let postReady = false;   // bloom / grade passes are created further down
-const GLOW = { BO_FriezePanel: 1, BO_Trim: 2, BO_Roof: 3, BO_Column: 4, BO_ArchInner: 5, BO_Wall: 6,
+const GLOW = { BO_Trim: 2,   // gate: only the LED lines on the band
                Ride_Hub: 7, Ride_Gold: 7, Kiosk_Lamp: 8, Lamp_Globe: 8, Kiosk_Interior: 10, Tent_Interior: 10, Tent_Gold: 9 };
-const NIGHT_STOPS = ["#2a2d55", "#e8a9b6", "#b49bd2", "#6d7cc2", "#34498f", "#1b2659"].map((h) => new THREE.Color(h));
+// near-black with a faint purple haze at the horizon
+const NIGHT_STOPS = ["#121019", "#1c1829", "#17141f", "#111018", "#0e0d13", "#0b0b0f"].map((h) => new THREE.Color(h));
 const dayStops = [0, 1, 2, 3, 4, 5].map(() => new THREE.Color());
 const DAY = { hemiSky: new THREE.Color(), hemiGround: new THREE.Color(0xe0b88a), hemiI: 0.95, key: new THREE.Color(0xffdcaa), keyI: 4.4,
               rim: new THREE.Color(0xfff0d8), rimI: 1.1, bloomS: 0.28, bloomT: 0.82, sat: 1.2, vig: 0.22 };
-const NIGHT = { hemiSky: new THREE.Color(0x7484c8), hemiGround: new THREE.Color(0x3d3352), hemiI: 0.78, key: new THREE.Color(0xc4c6ff), keyI: 1.6,
-                rim: new THREE.Color(0xffc9a0), rimI: 0.55, bloomS: 0.8, bloomT: 0.55, sat: 1.12, vig: 0.34 };
+const NIGHT = { hemiSky: new THREE.Color(0x4a4378), hemiGround: new THREE.Color(0x1c1828), hemiI: 0.62, key: new THREE.Color(0x9aa0e6), keyI: 0.85,
+                rim: new THREE.Color(0x7a6ab8), rimI: 0.45, bloomS: 0.95, bloomT: 0.42, sat: 1.05, vig: 0.42 };
 const logoMats = [];
 function updateSky() {
   const n = nightUniform.value;
@@ -594,7 +596,7 @@ function updateSky() {
     bloom.strength = THREE.MathUtils.lerp(DAY.bloomS, NIGHT.bloomS, n); bloom.threshold = THREE.MathUtils.lerp(DAY.bloomT, NIGHT.bloomT, n);
     grade.uniforms.uSat.value = THREE.MathUtils.lerp(DAY.sat, NIGHT.sat, n); grade.uniforms.uVig.value = THREE.MathUtils.lerp(DAY.vig, NIGHT.vig, n);
   }
-  for (const m of logoMats) m.emissiveIntensity = 0.4 * n;
+  for (const m of logoMats) m.emissiveIntensity = 0.0;   // logo stays unlit at night
   document.documentElement.style.setProperty("--stage", "#" + sweepMat.uniforms.c0.value.getHexString());
 }
 // cream border around the island: lit sand surface, cut out with the mask (hard edge)
@@ -717,7 +719,7 @@ function onStones(gltf) {
 let apronReady = false;
 function setGround(on) {
   groundNodes.forEach((g) => { g.visible = on; });
-  apron.visible = on && apronReady;
+  apron.visible = on && apronReady && !baseMesh;   // the base cap replaces the border plane
   floor.position.y = on ? BASE_TOP - BASE_T - 0.01 : -0.02;   // the island + border sit on a thin earth base
   catcher.position.y = floor.position.y + 0.01;
   apron.position.y = -0.035;                     // cream border, just below the grass top
@@ -836,7 +838,7 @@ function setNight(on, instant) {
   try { localStorage.setItem("nysf-night", on ? "1" : "0"); } catch (e) {}
 }
 nightBtn.addEventListener("click", () => setNight(nightTarget < 0.5));
-const NIGHT_ENABLED = false;   // night mode is parked for now; flip to true and remove `hidden` from #btn-night to bring it back
+const NIGHT_ENABLED = false;   // set false (and add `hidden` to #btn-night) to park night mode again
 if (NIGHT_ENABLED) { try { if (localStorage.getItem("nysf-night") === "1") setNight(true, true); } catch (e) {} }
 document.getElementById("btn-overview").addEventListener("click", () => goTo("overview"));
 document.getElementById("btn-front").addEventListener("click", () => goTo("front"));
