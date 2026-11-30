@@ -265,7 +265,7 @@ scene.add(rim);
 // Storybook materials. Every surface gets a procedural pattern in world space plus the same
 // painterly grade: warm lit side, cool violet shadow side, soft darkening near the ground.
 // ---------------------------------------------------------------------------
-const PATTERN = { none: 0, stone: 1, drum: 2, grass: 3, soil: 4, flagstone: 5, roof: 6, bark: 7, canopy: 8, trim: 9, sand: 10, earth: 11, plant: 12, rock: 13, moss: 14 };
+const PATTERN = { none: 0, stone: 1, drum: 2, grass: 3, soil: 4, flagstone: 5, roof: 6, bark: 7, canopy: 8, trim: 9, sand: 10, earth: 11, plant: 12, rock: 13, moss: 14, wood: 15 };
 const MAT_STYLE = {
   BO_Wall:        { pattern: "stone",     color: "#eab689" },
   BO_ArchInner:   { pattern: "stone",     color: "#e08a58" },
@@ -277,6 +277,9 @@ const MAT_STYLE = {
   BO_Soil:        { pattern: "soil",      color: "#8a4a2c" },
   Rock_Tan:       { pattern: "rock",      color: "#b49a7c" },   // low-poly stones
   Rock_Grey:      { pattern: "rock",      color: "#9d928d" },
+  Bench_Wood:     { pattern: "wood",      color: "#e98a45" },   // park benches
+  Bench_Leg:      { pattern: "none",      color: "#4e4744" },
+  Bench_Bolt:     { pattern: "none",      color: "#d9dce0" },
   Rock_Moss:      { pattern: "moss",      color: "#a39684" },   // rocks at the tree bases
   Plant_Green:    { pattern: "plant",     color: "#7dbd2c" },   // path-side grass tufts
   Base_Earth:     { pattern: "earth",     color: "#8a4a2c" },
@@ -506,6 +509,10 @@ function makeStyled(name, opts = {}) {
           c = mix(c, diffuse * vec3(0.62, 0.55, 0.52), spots * 0.8);
           c *= mix(1.0, 1.08, smoothstep(0.85, 0.98, N.y));                     // worn, sun-bleached seat tops
           diffuseColor.rgb = c * mix(0.72, 1.0, smoothstep(0.0, 0.55, P.y));
+        } else if (uPattern == 15) {           // bench slats: soft wood grain along the slat (local x)
+          float g = fbm(vec2(vLocal.x * 1.6, (vLocal.y + vLocal.z) * 22.0));
+          float rings = 0.5 + 0.5 * sin((vLocal.y + vLocal.z) * 60.0 + g * 6.0);
+          diffuseColor.rgb = diffuse * (0.9 + 0.12 * g) * mix(0.93, 1.05, rings);
         } else if (uPattern == 14) {           // mossy rocks: moss patches on the upward faces
           float spots = smoothstep(0.70, 0.80, n3(P * 2.6 + 7.0));
           vec3 c = diffuse * (0.92 + 0.14 * n3(P * 1.3));
@@ -797,6 +804,7 @@ fetch("models/path.json")
     loader.load("models/stones.glb", onStones, undefined, (e) => console.error("Stones failed to load", e));
     loader.load("models/food_kiosk_2.glb", onKiosk, undefined, (e) => console.error("Second kiosk failed to load", e));
     loader.load("models/lamp_posts.glb", onKiosk, undefined, (e) => console.error("Lamp posts failed to load", e));
+    loader.load("models/benches.glb", onKiosk, undefined, (e) => console.error("Benches failed to load", e));
   });
 setGround(true);
 
