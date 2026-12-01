@@ -401,7 +401,9 @@ const pathMaskTex = new THREE.CanvasTexture(maskCanvas);
 pathMaskTex.flipY = false; pathMaskTex.colorSpace = THREE.NoColorSpace;
 const maskUniform = { value: pathMaskTex };
 const maskBoundsUniform = { value: new THREE.Vector4(MASK_BOUNDS.x, MASK_BOUNDS.z, 1 / MASK_BOUNDS.w, 1 / MASK_BOUNDS.h) };
+let pathSamples = null;
 function drawPathMask(samples) {
+  pathSamples = samples;
   const ctx = maskCanvas.getContext("2d");
   const sx = maskCanvas.width / MASK_BOUNDS.w, sz = maskCanvas.height / MASK_BOUNDS.h;
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, maskCanvas.width, maskCanvas.height);
@@ -414,6 +416,62 @@ function drawPathMask(samples) {
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(px, pz, outer, 0, Math.PI * 2); ctx.fill();
   }
   ctx.globalCompositeOperation = "source-over";
+  pathMaskTex.needsUpdate = true;
+}
+
+// Rounded mouths where the path meets the grass edge (front and back ends): the grass corners curve
+// inward like a fillet, so the path flares out into the cream border instead of ending square.
+const PATH_FILLET = 1.1;   // fillet radius as a multiple of the path's half-width at the edge (min 1.2 m)
+function flarePathEnds(grassMesh) {
+  const S = pathSamples, n = S ? S.length : 0;
+  if (n < 4) return;
+  const ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), from = new THREE.Vector3();
+  grassMesh.updateWorldMatrix(true, false);
+  const onGrass = (x, z) => { from.set(x, 20, z); ray.set(from, down); return ray.intersectObject(grassMesh, false).length > 0; };
+  const nrm = S.map((_, i) => {             // unit normal to the centreline (x/z)
+    const a = S[Math.max(0, i - 1)], b = S[Math.min(n - 1, i + 1)];
+    const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+    return [-dz / l, dx / l];
+  });
+  const ctx = maskCanvas.getContext("2d");
+  const sx = maskCanvas.width / MASK_BOUNDS.w, sz = maskCanvas.height / MASK_BOUNDS.h;
+  const toPx = (x, z) => [(x - MASK_BOUNDS.x) * sx, (z - MASK_BOUNDS.z) * sz];
+  ctx.save();
+  ctx.globalCompositeOperation = "lighten";
+  ctx.fillStyle = "#fff";
+  ctx.filter = "blur(" + (0.3 * sx).toFixed(1) + "px)";   // same soft falloff as the rest of the mask
+  const idx = [...Array(n).keys()];
+  for (const order of [idx, idx.slice().reverse()]) {      // front end, then back end
+    for (const side of [1, -1]) {
+      const sideAt = (i, w) => [S[i][0] + nrm[i][0] * side * w, S[i][1] + nrm[i][1] * side * w];
+      const k = order.findIndex((i) => onGrass(...sideAt(i, S[i][2])));   // where this side's edge reaches the grass
+      if (k < 0 || k > n / 3) continue;
+      const R = Math.max(1.2, S[order[k]][2] * PATH_FILLET);
+      const centre = [], outer = [];
+      // start a couple of metres outside the path end so the flare runs right out into the border
+      const i0 = order[0], i1 = order[1];
+      const tx = S[i0][0] - S[i1][0], tz = S[i0][1] - S[i1][1], tl = Math.hypot(tx, tz) || 1;
+      const ex = S[i0][0] + (tx / tl) * 2.5, ez = S[i0][1] + (tz / tl) * 2.5;
+      const w0 = S[i0][2] + R;
+      centre.push(toPx(ex, ez));
+      outer.push(toPx(ex + nrm[i0][0] * side * w0, ez + nrm[i0][1] * side * w0));
+      let s = 0;
+      for (let j = 0; j < order.length; j++) {
+        const i = order[j];
+        if (j > k) { const p = order[j - 1]; s += Math.hypot(S[i][0] - S[p][0], S[i][1] - S[p][1]); }
+        const e = j < k ? R : R - Math.sqrt(Math.max(0, R * R - (R - s) * (R - s)));   // quarter-circle fillet
+        centre.push(toPx(S[i][0], S[i][1]));
+        outer.push(toPx(...sideAt(i, S[i][2] + e)));
+        if (s >= R) break;
+      }
+      ctx.beginPath();
+      ctx.moveTo(...centre[0]);
+      for (const q of centre.slice(1)) ctx.lineTo(...q);
+      for (const q of outer.reverse()) ctx.lineTo(...q);
+      ctx.closePath(); ctx.fill();
+    }
+  }
+  ctx.restore();
   pathMaskTex.needsUpdate = true;
 }
 
@@ -781,7 +839,7 @@ function onModel(gltf) {
   scene.add(gltf.scene);
   const grassMesh = [];
   gltf.scene.getObjectByName("Ground_Grass")?.traverse((o) => { if (o.isMesh && o.material.name === "BO_Grass") grassMesh.push(o); });
-  if (grassMesh[0]) { drawApron(grassMesh[0]); apronReady = true; }
+  if (grassMesh[0]) { drawApron(grassMesh[0]); flarePathEnds(grassMesh[0]); apronReady = true; }
   let groundOn = true;
   try { if (localStorage.getItem("nysf-ground") === "0") groundOn = false; } catch (e) {}
   setGround(groundOn);
