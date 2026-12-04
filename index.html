@@ -87,7 +87,7 @@
   <button id="btn-back" type="button">Back</button>
   <span class="sep" aria-hidden="true"></span>
   <button id="btn-ground" type="button" aria-pressed="true">Ground</button>
-  <button id="btn-night" type="button" aria-pressed="false" hidden>Night</button>
+  <button id="btn-night" type="button" aria-pressed="false">Evening</button>
   <button id="btn-spin" type="button" aria-pressed="true">Auto-spin</button>
 </div>
 
@@ -137,13 +137,14 @@ const PRESETS = {
 const sweepMat = new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false,
   uniforms: { c0: { value: new THREE.Color() }, c1: { value: new THREE.Color() }, c2: { value: new THREE.Color() },
-              c3: { value: new THREE.Color() }, c4: { value: new THREE.Color() }, c5: { value: new THREE.Color() } },
+              c3: { value: new THREE.Color() }, c4: { value: new THREE.Color() }, c5: { value: new THREE.Color() },
+              uStretch: { value: 1 } },
   vertexShader: "varying vec3 vP;\nvoid main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }",
   fragmentShader: [
-    "uniform vec3 c0; uniform vec3 c1; uniform vec3 c2; uniform vec3 c3; uniform vec3 c4; uniform vec3 c5;",
+    "uniform vec3 c0; uniform vec3 c1; uniform vec3 c2; uniform vec3 c3; uniform vec3 c4; uniform vec3 c5; uniform float uStretch;",
     "varying vec3 vP;",
     "void main(){",
-    "  float h = clamp(vP.y, 0.0, 1.0);",
+    "  float h = clamp(vP.y, 0.0, 1.0) / uStretch;   // evening spreads the sweep higher up the sky",
     "  // one long, soft sweep that starts right at the (low) horizon",
     "  vec3 col = mix(c1, c2, smoothstep(-0.01, 0.07, h));",
     "  col = mix(col, c3, smoothstep(0.02, 0.16, h));",
@@ -160,13 +161,20 @@ scene.add(new THREE.Mesh(new THREE.SphereGeometry(500, 48, 24), sweepMat));
 // Floor: pale horizon colour around the island, melting into the sky colour further out,
 // so the sky seems to continue down behind the island (low horizon, like the illustrations).
 const floorMat = new THREE.ShaderMaterial({
-  uniforms: { c0: sweepMat.uniforms.c0, c1: sweepMat.uniforms.c1 },
-  vertexShader: "varying vec2 vW;\nvoid main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xz; gl_Position = projectionMatrix * viewMatrix * w; }",
+  uniforms: { c0: { value: new THREE.Color() }, c1: { value: new THREE.Color() }, c2: sweepMat.uniforms.c1,
+              fMid: { value: new THREE.Color() }, fNear: { value: new THREE.Color() }, uN: { value: 0 } },
+  vertexShader: "varying vec3 vW;\nvoid main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }",
   fragmentShader: [
-    "uniform vec3 c0; uniform vec3 c1; varying vec2 vW;",
+    "uniform vec3 c0; uniform vec3 c1; uniform vec3 c2; uniform vec3 fMid; uniform vec3 fNear; uniform float uN; varying vec3 vW;",
     "void main(){",
-    "  float d = length(vW - vec2(-1.0, -7.0));",
+    "  float d = length(vW.xz - vec2(-1.0, -7.0));",
     "  vec3 col = mix(c0, c1, smoothstep(30.0, 260.0, d));",
+    "  col = mix(col, c2, smoothstep(300.0, 475.0, d));   // melt into the sky's horizon colour, no hard line",
+    "  // evening: colour by how far below the horizon you look, so the sky's gradient simply continues downward",
+    "  float a = clamp(-normalize(vW - cameraPosition).y, 0.0, 1.0);",
+    "  vec3 eve = mix(c2, fMid, smoothstep(0.0, 0.2, a));",
+    "  eve = mix(eve, fNear, smoothstep(0.1, 0.42, a));",
+    "  col = mix(col, eve, uN);",
     "  gl_FragColor = vec4(col, 1.0);",
     "  #include <colorspace_fragment>",
     "}"
@@ -314,7 +322,7 @@ const MAT_STYLE = {
 
 const SHADER_LIB = `
 varying vec3 vWPos; varying vec3 vWNrm;
-uniform int uPattern; uniform float uNight; uniform int uGlow; uniform sampler2D uPathMask; uniform vec4 uMaskB;
+uniform int uPattern; uniform float uNight; uniform int uGlow; uniform vec4 uLamps[32]; uniform int uLampN; uniform sampler2D uPathMask; uniform vec4 uMaskB;
 uniform vec3 uStops[7]; uniform float uPos[7]; uniform vec2 uRange;
 float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
 float n2(vec2 x){ vec2 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
@@ -487,6 +495,7 @@ function makeStyled(name, opts = {}) {
     shader.uniforms.uGlow = { value: GLOW[name] || 0 };
     shader.uniforms.uPathMask = maskUniform;
     shader.uniforms.uMaskB = maskBoundsUniform;
+    shader.uniforms.uLamps = lampUniform; shader.uniforms.uLampN = lampCountUniform;
     shader.uniforms.uStops = { value: opts.stops || canopyStops };
     shader.uniforms.uRange = { value: opts.range || new THREE.Vector2(4.1, 8.7777) };
     shader.uniforms.uPos = { value: canopyPos };
@@ -606,8 +615,20 @@ function makeStyled(name, opts = {}) {
           else if (uGlow == 7) nightGlow = diffuse * 0.6;                                      // wheel hub / gold
           else if (uGlow == 8) nightGlow = WARM * 0.75;                                        // lamps, kiosk + tent interiors
           else if (uGlow == 9) nightGlow = WARM * 0.18;
-          else if (uGlow == 10) nightGlow = WARM * 0.22;                                       // interiors: low warm glow                                        // tent gold trim
+          else if (uGlow == 10) nightGlow = WARM * 0.22;
+          else if (uGlow == 11) nightGlow = vec3(1.0, 0.80, 0.52) * 1.9;                     // lamp globes: bright, they bloom                                       // interiors: low warm glow                                        // tent gold trim
           nightGlow *= uNight;
+        }
+        if (uNight > 0.001 && uLampN > 0) {
+          float pool = 0.0;
+          for (int i = 0; i < 32; i++) {
+            if (i >= uLampN) break;
+            vec3 L = uLamps[i].xyz - P; float r = uLamps[i].w;
+            vec3 Ls = vec3(L.x, L.y * 0.55, L.z);          // squashed vertically: the pool spreads on the ground below
+            float f = exp(-dot(Ls, Ls) / (r * r));
+            pool += f * (0.3 + 0.7 * max(dot(N, normalize(L)), 0.0));
+          }
+          nightGlow += vec3(1.0, 0.62, 0.30) * diffuseColor.rgb * min(pool, 1.0) * 1.05 * uNight;
         }
         `)
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n        totalEmissiveRadiance += nightGlow;")
@@ -639,19 +660,55 @@ const flagUniforms = [];
 const nightUniform = { value: 0 };
 let nightTarget = 0;
 let postReady = false;   // bloom / grade passes are created further down
-const GLOW = { BO_Trim: 2,   // gate: only the LED lines on the band
-               Ride_Hub: 7, Ride_Gold: 7, Kiosk_Lamp: 8, Lamp_Globe: 8, Kiosk_Interior: 10, Tent_Interior: 10, Tent_Gold: 9 };
+// Evening (after Orlando's sunset reference): only the lamps, kiosk lights and warm interiors glow.
+// (Gate LED lines = BO_Trim: 2, and the Ferris lights = Ride_Hub/Ride_Gold: 7, are kept for a later full-night mode.)
+const GLOW = { Kiosk_Lamp: 8, Lamp_Globe: 11, Kiosk_Interior: 10, Tent_Interior: 10, Tent_Gold: 9 };
+// lamp light pools: xyz = light position (world), w = reach in metres; filled when the lamps and kiosks load
+const lampUniform = { value: Array.from({ length: 32 }, () => new THREE.Vector4()) };
+const lampCountUniform = { value: 0 };
+function addLampLights(root) {
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3(), v = new THREE.Vector3();
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const name = o.material?.name;
+    if (name !== "Lamp_Globe" && name !== "Kiosk_Lamp") return;
+    o.geometry.computeBoundingBox(); box.copy(o.geometry.boundingBox);
+    const s = o.getWorldScale(new THREE.Vector3()).x;
+    const pts = [];
+    if (name === "Lamp_Globe") {           // one primitive holds both globes of a double-arm lamp
+      const half = (box.max.x - box.min.x) / 2 - (box.max.z - box.min.z) / 2;
+      const c = box.getCenter(new THREE.Vector3());
+      pts.push([c.x - half, c.y, c.z, 4.2], [c.x + half, c.y, c.z, 4.2]);
+    } else {
+      const c = box.getCenter(new THREE.Vector3());
+      pts.push([c.x, c.y, c.z, 2.6]);
+    }
+    for (const [x, y, z, r] of pts) {
+      if (lampCountUniform.value >= 32) return;
+      v.set(x, y, z); o.localToWorld(v);
+      lampUniform.value[lampCountUniform.value++].set(v.x, v.y, v.z, r * s);
+    }
+  });
+}
 // near-black with a faint purple haze at the horizon
-const NIGHT_STOPS = ["#121019", "#1c1829", "#17141f", "#111018", "#0e0d13", "#0b0b0f"].map((h) => new THREE.Color(h));
+// Evening sky (Dec 3): sunset peach at the horizon -> warm rose -> dusty mauve -> evening purple overhead (index 0 = ground near the island)
+// (previous plum version: #4a205c, #5d2259, #60235a, #64255e, #6a2b68, #74367d; floor 0x4a205c -> 0x5a2259)
+const NIGHT_STOPS = ["#56398a", "#f58a55", "#f58a55", "#d97885", "#ac6b9f", "#8056b5"].map((h) => new THREE.Color(h));
 const dayStops = [0, 1, 2, 3, 4, 5].map(() => new THREE.Color());
 const DAY = { hemiSky: new THREE.Color(), hemiGround: new THREE.Color(0xe0b88a), hemiI: 0.95, key: new THREE.Color(0xffdcaa), keyI: 4.4,
               rim: new THREE.Color(0xfff0d8), rimI: 1.1, bloomS: 0.28, bloomT: 0.82, sat: 1.2, vig: 0.22 };
-const NIGHT = { hemiSky: new THREE.Color(0x4a4378), hemiGround: new THREE.Color(0x1c1828), hemiI: 0.62, key: new THREE.Color(0x9aa0e6), keyI: 0.85,
-                rim: new THREE.Color(0x7a6ab8), rimI: 0.45, bloomS: 0.95, bloomT: 0.42, sat: 1.05, vig: 0.42 };
+const NIGHT = { hemiSky: new THREE.Color(0x8c70d4), hemiGround: new THREE.Color(0x4e3456), hemiI: 0.78, key: new THREE.Color(0xff9c62), keyI: 1.9,
+                rim: new THREE.Color(0xff7eb0), rimI: 1.3, bloomS: 0.8, bloomT: 0.72, sat: 1.12, vig: 0.34,
+                floorNear: new THREE.Color(0x56398a), floorFar: new THREE.Color(0xac6b9f), stretch: 1.7 };   // evening (sunset) values
 const logoMats = [];
 function updateSky() {
   const n = nightUniform.value;
   for (let i = 0; i < 6; i++) sweepMat.uniforms["c" + i].value.copy(dayStops[i]).lerp(NIGHT_STOPS[i], n);
+  sweepMat.uniforms.uStretch.value = THREE.MathUtils.lerp(1, NIGHT.stretch, n);
+  floorMat.uniforms.c0.value.copy(dayStops[0]); floorMat.uniforms.c1.value.copy(dayStops[1]);
+  floorMat.uniforms.fMid.value.copy(NIGHT.floorFar); floorMat.uniforms.fNear.value.copy(NIGHT.floorNear);
+  floorMat.uniforms.uN.value = n;
   hemi.color.copy(DAY.hemiSky).lerp(NIGHT.hemiSky, n);
   hemi.groundColor.copy(DAY.hemiGround).lerp(NIGHT.hemiGround, n);
   hemi.intensity = THREE.MathUtils.lerp(DAY.hemiI, NIGHT.hemiI, n);
@@ -752,6 +809,7 @@ function onKiosk(gltf) {
     o.castShadow = true; o.receiveShadow = true;
   });
   scene.add(gltf.scene);
+  addLampLights(gltf.scene);
 }
 // Circus tent: separate small static model (pkg.tent), next to the food kiosk. Fabric is thin, so show both sides.
 function onTent(gltf) {
@@ -904,7 +962,7 @@ function setNight(on, instant) {
   try { localStorage.setItem("nysf-night", on ? "1" : "0"); } catch (e) {}
 }
 nightBtn.addEventListener("click", () => setNight(nightTarget < 0.5));
-const NIGHT_ENABLED = false;   // set false (and add `hidden` to #btn-night) to park night mode again
+const NIGHT_ENABLED = true;    // evening mode (Dec 3); set false (and add `hidden` to #btn-night) to park it
 if (NIGHT_ENABLED) { try { if (localStorage.getItem("nysf-night") === "1") setNight(true, true); } catch (e) {} }
 document.getElementById("btn-overview").addEventListener("click", () => goTo("overview"));
 document.getElementById("btn-front").addEventListener("click", () => goTo("front"));
