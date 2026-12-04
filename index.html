@@ -134,14 +134,17 @@ const PRESETS = {
   grape: { top: "#5530b4", horizon: "#a984f6", fill: "#c7b0ff" },
   sunny: { top: "#f58a10", horizon: "#ffcf5c", fill: "#ffe2a8" },
 };
+// evening ground colours, shared by the sky dome (below the horizon) and the floor, so the two meet with no seam
+const eveU = { fMid: { value: new THREE.Color() }, fNear: { value: new THREE.Color() }, uN: { value: 0 } };
 const sweepMat = new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false,
   uniforms: { c0: { value: new THREE.Color() }, c1: { value: new THREE.Color() }, c2: { value: new THREE.Color() },
               c3: { value: new THREE.Color() }, c4: { value: new THREE.Color() }, c5: { value: new THREE.Color() },
-              uStretch: { value: 1 } },
-  vertexShader: "varying vec3 vP;\nvoid main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }",
+              uStretch: { value: 1 }, ...eveU },
+  vertexShader: "varying vec3 vP; varying vec3 vWp;\nvoid main(){ vP = normalize(position); vWp = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }",
   fragmentShader: [
     "uniform vec3 c0; uniform vec3 c1; uniform vec3 c2; uniform vec3 c3; uniform vec3 c4; uniform vec3 c5; uniform float uStretch;",
+    "uniform vec3 fMid; uniform vec3 fNear; uniform float uN; varying vec3 vWp;",
     "varying vec3 vP;",
     "void main(){",
     "  float h = clamp(vP.y, 0.0, 1.0) / uStretch;   // evening spreads the sweep higher up the sky",
@@ -150,6 +153,11 @@ const sweepMat = new THREE.ShaderMaterial({
     "  col = mix(col, c3, smoothstep(0.02, 0.16, h));",
     "  col = mix(col, c4, smoothstep(0.08, 0.30, h));",
     "  col = mix(col, c5, smoothstep(0.18, 0.55, h));",
+    "  // evening: below the horizon (seen past the floor's rim) use the floor's own colour, by viewing angle",
+    "  float a = clamp(-normalize(vWp - cameraPosition).y, 0.0, 1.0);",
+    "  vec3 eve = mix(c1, fMid, smoothstep(0.0, 0.2, a));",
+    "  eve = mix(eve, fNear, smoothstep(0.1, 0.42, a));",
+    "  col = mix(col, eve, uN * step(0.0001, a));",
     "  gl_FragColor = vec4(col, 1.0);",
     "  #include <colorspace_fragment>",
     "}"
@@ -162,7 +170,7 @@ scene.add(new THREE.Mesh(new THREE.SphereGeometry(500, 48, 24), sweepMat));
 // so the sky seems to continue down behind the island (low horizon, like the illustrations).
 const floorMat = new THREE.ShaderMaterial({
   uniforms: { c0: { value: new THREE.Color() }, c1: { value: new THREE.Color() }, c2: sweepMat.uniforms.c1,
-              fMid: { value: new THREE.Color() }, fNear: { value: new THREE.Color() }, uN: { value: 0 } },
+              ...eveU },
   vertexShader: "varying vec3 vW;\nvoid main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }",
   fragmentShader: [
     "uniform vec3 c0; uniform vec3 c1; uniform vec3 c2; uniform vec3 fMid; uniform vec3 fNear; uniform float uN; varying vec3 vW;",
