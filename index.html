@@ -702,7 +702,7 @@ function addLampLights(root) {
 // near-black with a faint purple haze at the horizon
 // Evening sky (Dec 3): sunset peach at the horizon -> warm rose -> dusty mauve -> evening purple overhead (index 0 = ground near the island)
 // (previous plum version: #4a205c, #5d2259, #60235a, #64255e, #6a2b68, #74367d; floor 0x4a205c -> 0x5a2259)
-const NIGHT_STOPS = ["#56398a", "#f58a55", "#f58a55", "#d97885", "#ac6b9f", "#8056b5"].map((h) => new THREE.Color(h));
+const NIGHT_STOPS = ["#56398a", "#d97885", "#c47490", "#ac6b9f", "#9461ab", "#8056b5"].map((h) => new THREE.Color(h));
 const dayStops = [0, 1, 2, 3, 4, 5].map(() => new THREE.Color());
 const DAY = { hemiSky: new THREE.Color(), hemiGround: new THREE.Color(0xe0b88a), hemiI: 0.95, key: new THREE.Color(0xffdcaa), keyI: 4.4,
               rim: new THREE.Color(0xfff0d8), rimI: 1.1, bloomS: 0.28, bloomT: 0.82, sat: 1.2, vig: 0.22 };
@@ -807,7 +807,32 @@ function onWheel(gltf) {
   });
   wheelRotor = gltf.scene.getObjectByName("Ferris_Rotor");
   wheelGondolas = wheelRotor ? wheelRotor.children.filter((c) => c.name.startsWith("Gondola_")) : [];
+  if (wheelRotor) addWheelBulbs(wheelRotor);
   scene.add(gltf.scene);
+}
+// Ferris wheel bulbs: a ring of coloured bulbs on the outer face of each rim (after Orlando's night reference).
+// One instanced mesh (a single draw call) parented to the rotor, so it turns with the wheel. Rotor-local axle = X,
+// rims sit at x = +-0.9..1.2 m, radius ~6.5 m (measured from the model). Bulbs glow only in evening mode.
+function addWheelBulbs(rotor) {
+  const PER_RING = 40, R = 6.5, X = 1.3;
+  const COLS = ["#fff1cf", "#ff6fa8", "#ffd24a", "#4fe0e0"].map((h) => new THREE.Color(h));
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uNight = nightUniform;
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform float uNight;")
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n  totalEmissiveRadiance += vColor * uNight * 2.4;");
+  };
+  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.12, 10, 8), mat, PER_RING * 2);
+  const m = new THREE.Matrix4();
+  let i = 0;
+  for (const x of [-X, X]) for (let k = 0; k < PER_RING; k++) {
+    const a = (k / PER_RING) * Math.PI * 2;
+    m.makeTranslation(x, Math.cos(a) * R, Math.sin(a) * R);
+    bulbs.setMatrixAt(i, m); bulbs.setColorAt(i, COLS[k % COLS.length]); i++;
+  }
+  bulbs.name = "Wheel_Bulbs";
+  rotor.add(bulbs);
 }
 // Food kiosk: separate small static model (pkg.kiosk), structure only.
 function onKiosk(gltf) {
